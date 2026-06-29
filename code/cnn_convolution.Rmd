@@ -1,0 +1,163 @@
+---
+title: 'STA6107 Project II: Problem 1'
+author: "Katrina Stephenson"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Problem 1 
+
+## Define input matrix X and kernel k
+
+
+```{r}
+library(torch)
+
+# Define input X (9 x 14) and kernel k (5 x 5)
+X <- torch_tensor(rbind(
+  c(3, 0, 0, 3, 3, 3, 2, 0, 2, 1, 1, 0, 4, 2),
+  c(1, 4, 4, 2, 1, 0, 0, 1, 0, 0, 3, 3, 3, 4),
+  c(2, 4, 3, 1, 1, 0, 2, 1, 3, 4, 4, 0, 2, 3),
+  c(2, 4, 3, 3, 2, 1, 4, 0, 3, 4, 1, 2, 0, 0),
+  c(2, 1, 0, 1, 1, 2, 2, 3, 0, 0, 1, 2, 4, 2),
+  c(0, 2, 0, 2, 0, 3, 4, 4, 2, 1, 1, 3, 0, 4),
+  c(1, 1, 0, 0, 3, 4, 2, 4, 4, 2, 3, 0, 0, 4),
+  c(4, 0, 1, 2, 0, 2, 0, 3, 3, 3, 0, 4, 1, 0),
+  c(3, 3, 1, 1, 1, 1, 4, 4, 2, 3, 2, 2, 2, 3)
+), dtype = torch_float())
+
+k <- torch_tensor(rbind(
+  c(2, 1, 3, 3, 2),
+  c(1, 1, 2, 0, 2),
+  c(2, 2, 3, 2, 0),
+  c(3, 1, 3, 1, 3),
+  c(1, 3, 1, 2, 0)
+), dtype = torch_float())
+
+# Print shapes to confirm
+cat("X shape:", X$shape, "\n")
+cat("k shape:", k$shape, "\n")
+```
+
+
+## Part 1: Convolution with stride = 3
+
+We should get 2 x 4 output
+
+```{r}
+
+H <- X$shape[1] # number of rows
+W <- X$shape[2] # number of columns
+kh <- k$shape[1] # number of kernel rows
+kw <- k$shape[2] # number of kernel columns
+
+# define stride size
+stride <- 3
+
+# Output dimensions
+H_out <- floor((H - kh) / stride) + 1
+W_out <- floor((W - kw) / stride) + 1
+
+# Empty output tensor
+Y1 <- torch_zeros(H_out, W_out, dtype = X$dtype)
+
+# perform the convolution
+for (i in 1:H_out){
+  for(j in 1:W_out){
+    row_start <- stride*(i-1) + 1
+    col_start <- stride*(j-1) + 1
+    patch <- X[row_start:(row_start + kh - 1), 
+               col_start:(col_start + kw -1)]
+    Y1[i, j] <- (patch * k)$sum()
+  }
+}
+
+cat("Y1 shape:", Y1$shape, "\n")
+print(Y1)
+
+```
+
+
+## Part 2: Convolution with stride = 1 and 1-layer zero padding
+
+We should get 7 x 12 output
+
+```{r}
+# create 11 x 16 tensor of zeros
+Xp <- torch_zeros(H + 2, W + 2, dtype = X$dtype)
+
+# put the X matrix inside Xp - index by row 2 and column 2 
+Xp[2:(H + 1), 2:(W + 1)] <- X
+
+# get dimensions
+Hp <- Xp$shape[1]
+Wp <- Xp$shape[2]
+stride <- 1
+
+# get output dimensions
+Hp_out <- floor((Hp - kh) / stride) + 1
+Wp_out <- floor((Wp - kw) / stride) + 1
+
+# Empty output tensor
+Y2 <- torch_zeros(Hp_out, Wp_out, dtype = X$dtype)
+
+
+# perform the convolution from part 1 with the padded input
+for (i in 1:Hp_out){
+  for(j in 1:Wp_out){
+    row_start <- stride*(i-1) + 1
+    col_start <- stride*(j-1) + 1
+    patch <- Xp[row_start:(row_start + kh - 1), 
+               col_start:(col_start + kw -1)]
+    Y2[i, j] <- (patch * k)$sum()
+  }
+}
+
+cat("Y2 shape:", Y2$shape, "\n")
+print(Y2)
+
+```
+
+
+## Part 3: Average pooling with a 2x2 filter (last row removed)
+
+We expect a 4 x 7 output
+
+```{r}
+# trim the last row from X
+X_trim <- X[1:8, ]
+cat("Trimmed X shape:", X_trim$shape, "\n")
+
+# dimensions, stride, and output matrix as before
+Ha <- X_trim$shape[1]
+Wa <- X_trim$shape[2]
+pH <- 2
+pW <- 2
+stride <- 2
+
+Ha_out <- floor((Ha - pH) / stride) + 1
+Wa_out <- floor((Wa - pW) / stride) + 1
+
+Y3 <- torch_zeros(Ha_out, Wa_out, dtype = X_trim$dtype)
+
+# perform average pooling
+for (i in 1:Ha_out){
+  for(j in 1:Wa_out){
+    row_start <- stride*(i-1) + 1
+    col_start <- stride*(j-1) + 1
+    patch <- X_trim[row_start:(row_start + pH - 1), 
+                    col_start:(col_start + pW -1)]
+    Y3[i, j] <- patch$mean()
+  }
+}
+
+cat("Y3 shape:", Y3$shape, "\n")
+print(Y3)
+
+```
+
+

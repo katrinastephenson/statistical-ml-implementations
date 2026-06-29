@@ -1,0 +1,300 @@
+---
+title: "Project II Problem 4"
+author: "Katrina Stephenson"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Part 1
+
+Compute scaled dot-product attention
+
+```{r}
+library(torch)
+
+# define input
+x <- torch_tensor(rbind(
+  c( 1.10,  1.30, 1.5), 
+  c( 1.04,  1.94, 0.6), 
+  c( 1.30, -0.31, 0.1), 
+  c( 0.54, -0.29, 0.2),
+  c(-0.361, 0.78, 0.3)
+), dtype = torch_float())
+
+cat("x shape:", x$shape, "\n")
+
+```
+
+
+
+```{r}
+# for reproducibility, optional
+torch_manual_seed(42)
+
+# get dimensions
+d <- x$shape[2]
+dk <- d
+
+# initiate starting weights 
+W_Q <- torch_randn(d, d) 
+W_K <- torch_randn(d, d) 
+W_V <- torch_randn(d, d) 
+
+cat("W_Q:\n")
+print(W_Q)
+cat("\nW_K:\n")
+print(W_K)
+cat("\nW_V:\n")
+print(W_V)
+
+```
+```{r}
+# compute q, k, v using dot product of weights with input
+Q <- x$matmul(W_Q$t()) 
+K <- x$matmul(W_K$t())
+V <- x$matmul(W_V$t())
+
+# define the softmax function
+softmax_row <- function(mat) {
+  e <- torch_exp(mat)
+  e / e$sum(dim = 2, keepdim = TRUE)
+}
+
+# compute attention weights with scaling and apply softmax function
+scores <- Q$matmul(K$t()) / sqrt(dk)
+A <- softmax_row(scores)
+Z <- A$matmul(V)
+
+cat("Attention weights:\n")
+print(A)
+cat("\nOutput Z:\n")
+print(Z)
+
+
+```
+
+
+
+```{r}
+
+# Let's wrap all this in a function to use later
+scaled_dot_product_attention <- function(x, W_Q, W_K, W_V) {
+  dk <- W_K$shape[1]
+  Q <- x$matmul(W_Q$t())
+  K <- x$matmul(W_K$t())
+  V <- x$matmul(W_V$t())
+  
+  scores <- Q$matmul(K$t()) / sqrt(dk)
+  A <- softmax_row(scores)
+  Z <- A$matmul(V)
+  
+  return(list(Z = Z, A = A, Q = Q, K = K, V = V))
+}
+
+result <- scaled_dot_product_attention(x, W_Q, W_K, W_V)
+cat("Attention weights:\n")
+print(result$A)
+cat("\nOutput Z:\n")
+print(result$Z)
+
+result$A$sum(dim=2)
+
+```
+
+
+## Part 2
+
+Compute the Jacobian of the softmax
+
+
+```{r}
+
+# sanity check - should sum to 1
+print(A[1, ]$sum())
+
+# get first row from softmax
+cat("\nFirst row of softmax:\n")
+print(A[1, ])
+
+# compute the jacobian of the softmax
+# unsqueeze computes the outer product
+# use softmax derivative formula s(1-s) or s-s^2
+s <- A[1, ]
+J <- torch_diag(s) - s$unsqueeze(2)$matmul(s$unsqueeze(1))
+cat("Jacobian of softmax (first token):\n")
+print(round(as.matrix(J), 6))
+
+s$shape
+J$shape
+
+
+```
+
+
+## Part 3
+
+Compute the scaled dot-product multi-head self-attention with r=3.
+
+
+```{r}
+# for reproducibility - optional
+torch_manual_seed(42)
+
+# number of heads
+r = 3
+
+# create weight matrices for each head
+W_Q_list <- list()
+W_K_list <- list()
+W_V_list <- list()
+
+for (i in 1:r) {
+  W_Q_list[[i]] <- torch_randn(d, d)
+  W_K_list[[i]] <- torch_randn(d, d)
+  W_V_list[[i]] <- torch_randn(d, d)
+}
+
+# Run attention function for each head and collect Z^i
+Z_list <- list()
+for (i in 1:r) {
+  result <- scaled_dot_product_attention(x, W_Q_list[[i]],
+                                            W_K_list[[i]],
+                                            W_V_list[[i]])
+  Z_list[[i]] <- result$Z
+  # sanity check to confirm dimensions are correct
+  cat(paste0("Z^(", i, ") shape: ", result$Z$shape[1], " x ", result$Z$shape[2], "\n"))
+}
+
+# Concatenate: Z_concat should be 5x9 since each Z^i is 5x3 and r = 3
+Z_concat <- torch_cat(Z_list, dim = 2)
+cat("Z_concat shape:", Z_concat$shape, "\n")
+
+# Output projection W_O maps (r*d) back to d
+W_O <- torch_randn(d, r * d)
+x_m <- Z_concat$matmul(W_O$t())
+
+# print results
+cat("\nW_O shape:", W_O$shape, "\n")
+cat("x_m shape:", x_m$shape, "\n")
+cat("\nx_m (multi-head attention output):\n")
+print(x_m)
+
+```
+
+
+## Part 4
+
+Use x_m as input for feed forward layer
+
+```{r}
+# for reproducibility
+torch_manual_seed(123)
+
+# define feed forward dimensions
+d_ff <- 4 * d  # 12
+
+# initiate starting values for weights and biases
+W1 <- torch_randn(d, d_ff)
+b1 <- torch_zeros(d_ff)
+W2 <- torch_randn(d_ff, d)
+b2 <- torch_zeros(d)
+
+# create feed forward function
+# use ReLU activation
+feed_forward <- function(x, W1, b1, W2, b2) {
+  relu <- function(x) { torch_clamp(x, min = 0) }
+  hidden <- relu(x$matmul(W1) +b1)
+  ff_output <- hidden$matmul(W2) + b2
+  return(ff_output)
+}
+
+# apply the function
+ff_out <- feed_forward(x_m, W1, b1, W2, b2)
+
+# print the results
+cat("W1 shape:", W1$shape[1], "x", W1$shape[2], "\n")
+print(W1)
+cat("W2 shape:", W2$shape[1], "x", W2$shape[2], "\n")
+print(W2)
+cat("b1:\n")
+print(b1$t())
+cat("b2:\n")
+print(b2$t())
+cat("\nFeed-forward output shape:", ff_out$shape[1], "x", ff_out$shape[2], "\n")
+cat("Feed-forward output:\n")
+print(ff_out)
+
+```
+
+
+## Part 5
+
+Compute masked scaled dot-product self-attention using the original input x.
+
+```{r}
+# for reproducibility
+torch_manual_seed(99)
+
+# initialize weight matrices for masked attention
+W_Q_mask <- torch_randn(d, d)
+W_K_mask <- torch_randn(d, d)
+W_V_mask <- torch_randn(d, d)
+
+cat("W_Q_mask:\n")
+print(W_Q_mask)
+cat("\nW_K_mask:\n")
+print(W_K_mask)
+cat("\nW_V_mask:\n")
+print(W_V_mask)
+```
+
+```{r}
+# masked scaled dot-product self-attention function
+masked_scaled_dot_product_attention <- function(x, W_Q, W_K, W_V) {
+  N <- x$shape[1]
+  dk <- W_Q$shape[1]
+
+  # compute Q, K, V
+  Q <- x$matmul(W_Q$t())
+  K <- x$matmul(W_K$t())
+  V <- x$matmul(W_V$t())
+
+  # compute scaled scores
+  scores <- Q$matmul(K$t()) / sqrt(dk)
+
+  # create causal mask: lower triangular = 0, upper triangular = -Inf
+  # this prevents attending to future positions
+  mask <- torch_tril(torch_zeros(N, N)) + torch_triu(torch_full(c(N, N), -Inf), diagonal = 1)
+
+  # add mask to scores
+  masked_scores <- scores + mask
+
+  cat("Scores before masking:\n")
+  print(scores)
+  cat("\nMask matrix M:\n")
+  print(mask)
+  cat("\nScores after masking (scores + M):\n")
+  print(masked_scores)
+  
+  # apply softmax function
+  A <- softmax_row(masked_scores)
+
+  # compute output
+  Z <- A$matmul(V)
+
+  return(list(Z = Z, A = A, Q = Q, K = K, V = V))
+}
+
+# apply masked attention using the ORIGINAL input x
+result_masked <- masked_scaled_dot_product_attention(x, W_Q_mask, W_K_mask, W_V_mask)
+
+cat("\nMasked attention weights:\n")
+print(result_masked$A)
+cat("\nMasked attention output Z:\n")
+print(result_masked$Z)
+```
+

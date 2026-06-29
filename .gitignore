@@ -1,0 +1,29 @@
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ---- R ----
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+*.nb.html
+
+# ---- LaTeX build artifacts ----
+*.aux
+*.log
+*.nav
+*.out
+*.snm
+*.toc
+*.synctex.gz
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+env/
